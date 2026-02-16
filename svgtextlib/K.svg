@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="30.063282mm"
+   height="36.363674mm"
+   viewBox="0 0 30.063282 36.363674"
+   version="1.1"
+   id="svg1"
+   inkscape:version="1.4.2 (ebf0e94, 2025-05-08)"
+   sodipodi:docname="K.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="mm"
+     inkscape:zoom="3.1536195"
+     inkscape:cx="56.284532"
+     inkscape:cy="77.212865"
+     inkscape:window-width="1920"
+     inkscape:window-height="1129"
+     inkscape:window-x="3832"
+     inkscape:window-y="-8"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer1" />
+  <defs
+     id="defs1" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(-80.571548,-75.053275)">
+    <path
+       d="m 80.571548,111.41695 c 0,-12.121225 0,-24.24245 0,-36.363675 1.604037,0 3.208073,0 4.81211,0 0,6.011003 0,12.022005 0,18.033008 6.019271,-6.011003 12.038541,-12.022005 18.057812,-18.033008 2.17454,0 4.34909,0 6.52363,0 -5.08496,4.911328 -10.16992,9.822656 -15.25488,14.733984 5.3082,7.209897 10.61641,14.419791 15.92461,21.629691 -2.11667,0 -4.23333,0 -6.35,0 -4.316016,-6.13503 -8.632031,-12.270054 -12.948047,-18.405081 -1.984375,1.934765 -3.96875,3.869531 -5.953125,5.804296 0,4.200265 0,8.400525 0,12.600785 -1.604037,0 -3.208073,0 -4.81211,0 z"
+       id="text1"
+       style="font-size:50.8px;font-family:Arial;-inkscape-font-specification:'Arial, Normal';stroke-width:0.264583"
+       aria-label="K" />
+  </g>
+</svg>
