@@ -1,4 +1,4 @@
-"""SVG Symbol Converter — Geonorge symbol package -> kulturminner_paths.json
+"""SVG Symbol Converter — Geonorge symbol packages -> *_paths.json for gpkg2ifc
 
 Unlike the traffic sign converter this reads every SVG shape (path, polygon,
 circle, ...), every path command (arcs, quadratic curves) and gives strokes
@@ -14,7 +14,8 @@ Requires: pip install svgelements shapely
 
 Usage
 -----
-    python svg_symbol_converter.py --download
+    python svg_symbol_converter.py --download                     # kulturminner_paths.json
+    python svg_symbol_converter.py --download --set bygning       # bygning_paths.json
     python svg_symbol_converter.py --input symbols.zip --output kulturminner_paths.json
     python svg_symbol_converter.py --input folder_with_svgs
 """
@@ -34,16 +35,31 @@ from shapely.ops import unary_union
 from shapely.validation import make_valid
 from svgelements import SVG, Close, Line, Move, Path as SVGPath, Shape
 
-# Geonorge "Symbolpakke - Kulturminner" (owner: Riksantikvaren)
-PACKAGE_URL = ("https://register.geonorge.no/symbol/symbolpackages/Download/"
-               "8c0e9a24-8ca0-4ce9-adbe-11190eda01f5")
+_DOWNLOAD = "https://register.geonorge.no/symbol/symbolpackages/Download/"
+
+SETS = {
+    # "Symbolpakke - Kulturminner" (owner: Riksantikvaren), every symbol
+    "kulturminner": {"url": _DOWNLOAD + "8c0e9a24-8ca0-4ce9-adbe-11190eda01f5"},
+    # "Symbolpakke - Friluftsliv og sport" (owner: Kartverket): the building
+    # types, white figure on a black square.  The figure is a hole in the
+    # square, so white is put behind it.
+    "bygning": {
+        "url": _DOWNLOAD + "865ea269-0c71-4981-b919-18df9f2da8e0",
+        "suffix": "_negativ_sort.svg",
+        "background": "#ffffff",
+        "only": """baathus bank bensindrivstoff bibliotek campinghytter helsestudio
+                   idrettshall ishallkunstishall jernbanestasjon kafeteria kino kiosk
+                   kirke kulturhus lege museum parkeringsplass skoleanlegg spisested
+                   svoemmehall sykehus teater vandrerhjem""".split(),
+    },
+}
 
 CURVE_STEPS = 16        # points per curve segment
 SIMPLIFY = 0.001        # tolerances relative to the size of the symbol
 MIN_AREA = 0.0001
 
 _COLOUR_SUFFIX = re.compile(
-    r"_(?:(?:negativ|positiv)_)?(?:lilla|blaa|brun2?|rosa|oransje|gul|graa|roed)$")
+    r"_(?:(?:negativ|positiv)_)?(?:lilla|blaa|brun2?|rosa|oransje|gul|graa|roed|sort)$")
 
 
 def symbol_key(file_name: str) -> str:
@@ -111,11 +127,12 @@ def _polygons(geometry):
     return [p for g in getattr(geometry, "geoms", []) for p in _polygons(g)]
 
 
-def convert_svg(source) -> list:
+def convert_svg(source, under: str = None) -> list:
     """Coloured, non-overlapping areas of one SVG.
 
     Args:
         source: File path or binary file object.
+        under: Colour put behind the first shape's holes, or None.
 
     Returns:
         ``[{"fill": "#rrggbb", "outer": [[x, y], ...], "holes": [...]}]``.
@@ -142,6 +159,9 @@ def convert_svg(source) -> list:
             continue
         if background is None:
             background = unary_union([geometry for _, geometry in layers])
+            if under:
+                background = unary_union([Polygon(p.exterior) for p in _polygons(background)])
+                areas.append([under, background])
         for colour, geometry in layers:
             geometry = geometry.intersection(background)
             if geometry.is_empty:
@@ -189,20 +209,29 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--input", "-i", help="Zip file or folder with SVG files")
     group.add_argument("--download", action="store_true",
-                       help="Download the Kulturminne package from Geonorge")
-    parser.add_argument("--output", "-o", default="kulturminner_paths.json")
+                       help="Download the set's package from Geonorge")
+    parser.add_argument("--set", choices=sorted(SETS), default="kulturminner")
+    parser.add_argument("--output", "-o", help="default: <set>_paths.json")
     args = parser.parse_args()
+    chosen = SETS[args.set]
+    output = args.output or f"{args.set}_paths.json"
 
     if args.download:
-        with urllib.request.urlopen(PACKAGE_URL, timeout=60) as response:
+        with urllib.request.urlopen(chosen["url"], timeout=120) as response:
             source = response.read()
     else:
         source = args.input
 
+    files = {name: content for name, content in read_svgs(source).items()
+             if name.endswith(chosen.get("suffix", ".svg"))
+             and ("only" not in chosen or symbol_key(name) in chosen["only"])}
     signs, failed = {}, 0
-    for name, content in sorted(read_svgs(source).items(), key=lambda item: symbol_key(item[0])):
+    for name in sorted(set(chosen.get("only", [])) - {symbol_key(n) for n in files}):
+        print(f"MISSING {name}", file=sys.stderr)
+        failed += 1
+    for name, content in sorted(files.items(), key=lambda item: symbol_key(item[0])):
         try:
-            paths = convert_svg(io.BytesIO(content))
+            paths = convert_svg(io.BytesIO(content), chosen.get("background"))
             if not paths:
                 raise ValueError("nothing painted")
             signs[symbol_key(name)] = {"paths": paths}
@@ -210,11 +239,11 @@ def main() -> None:
             print(f"FAILED {name}: {error}", file=sys.stderr)
             failed += 1
 
-    document = {"version": "1.0", "schema": "kulturminne_symboler",
-                "source": PACKAGE_URL, "signs": signs}
-    Path(args.output).write_text(json.dumps(document, separators=(",", ":")) + "\n",
+    document = {"version": "1.0", "schema": f"{args.set}_symboler",
+                "source": chosen["url"], "signs": signs}
+    Path(output).write_text(json.dumps(document, separators=(",", ":")) + "\n",
                                  encoding="utf-8")
-    print(f"{len(signs)} symbol(s) written, {failed} failed -> {args.output}")
+    print(f"{len(signs)} symbol(s) written, {failed} failed -> {output}")
     if failed or not signs:
         sys.exit(1)
 
