@@ -16,11 +16,13 @@ Usage
 -----
     python svg_symbol_converter.py --download                     # kulturminner_paths.json
     python svg_symbol_converter.py --download --set bygning       # bygning_paths.json
+    python svg_symbol_converter.py --download --set trafikkskilt -o trafikkskilt_paths.json.gz
     python svg_symbol_converter.py --input symbols.zip --output kulturminner_paths.json
     python svg_symbol_converter.py --input folder_with_svgs
 """
 
 import argparse
+import gzip
 import io
 import json
 import math
@@ -30,7 +32,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from shapely.geometry import LinearRing, LineString, Polygon
+from shapely.geometry import LinearRing, LineString, Point, Polygon
 from shapely.ops import unary_union
 from shapely.validation import make_valid
 from svgelements import SVG, Close, Line, Move, Path as SVGPath, Shape
@@ -52,11 +54,35 @@ SETS = {
                    kirke kulturhus lege museum parkeringsplass skoleanlegg spisested
                    svoemmehall sykehus teater vandrerhjem""".split(),
     },
+    # "Symbolpakke - Trafikkskilt" (owner: Statens vegvesen), every sign.  The
+    # drawings are many flat pieces with no common background shape, and white
+    # pieces around the sign fill the page up to its corners.
+    "trafikkskilt": {
+        "url": _DOWNLOAD + "1e2f592a-1d69-45a3-9ce1-e55a64fe1dc3",
+        "sign": True,
+        # Its first arrow runs off the edge and is one shape with the page
+        # below: keep the white inside the convex outline of the blue band
+        "convex": ["408"],
+        # Keys are the file names in capitals ("920_VE"), except the ones
+        # gpkg2ifc has used otherwise
+        "names": {
+            "FARLIG-SVING-TIL-VENSTRE": "Farlig sving til venstre",
+            "FARLIGE-SVINGER-DEN-FOERSTE-TIL-HOEYRE": "Farlige svinger den første til høyre",
+            "FEIL-KJOERERETNING": "Feil kjøreretning",
+            "KJETTING": "Kjetting",
+            "MIDTSTILT-SYKKELFELT": "Midtstilt sykkelfelt",
+            "SKARP-SVING-TIL-HOEYRE": "Skarp sving til høyre",
+            "TRAFIKKULYKKE": "Trafikkulykke",
+            "376_2A": "376_2a",
+            "808_42B": "808_42b",
+        },
+    },
 }
 
 CURVE_STEPS = 16        # points per curve segment
 SIMPLIFY = 0.001        # tolerances relative to the size of the symbol
 MIN_AREA = 0.0001
+SIGN_MIN_AREA = 0.000003     # keeps commas and dots on the large direction signs
 
 _COLOUR_SUFFIX = re.compile(
     r"_(?:(?:negativ|positiv)_)?(?:lilla|blaa|brun2?|rosa|oransje|gul|graa|roed|sort)$")
@@ -172,7 +198,12 @@ def convert_svg(source, under: str = None) -> list:
 
     if background is None:
         return []
-    min_x, min_y, max_x, max_y = background.bounds
+    return _normalised(areas, background.bounds)
+
+
+def _normalised(areas, bounds, min_area: float = MIN_AREA) -> list:
+    """Areas as path entries, 0-1 and Y-up, proportions kept."""
+    min_x, min_y, max_x, max_y = bounds
     size = max(max_x - min_x, max_y - min_y)
 
     def ring(coords):
@@ -182,15 +213,56 @@ def convert_svg(source, under: str = None) -> list:
     paths = []
     for colour, geometry in areas:
         for polygon in _polygons(geometry.simplify(SIMPLIFY * size)):
-            if polygon.area < MIN_AREA * size * size:
+            if polygon.area < min_area * size * size:
                 continue
             entry = {"fill": colour, "outer": ring(polygon.exterior.coords)}
             holes = [ring(h.coords) for h in polygon.interiors
-                     if Polygon(h).area >= MIN_AREA * size * size]
+                     if Polygon(h).area >= min_area * size * size]
             if holes:
                 entry["holes"] = holes
             paths.append(entry)
     return paths
+
+
+_PAGE = "#ffffff"        # the signs' own white is slightly darker (#fbfbfb)
+
+
+def convert_sign_svg(source, convex: bool = False) -> list:
+    """Like :func:`convert_svg`, for a drawing without a background shape.
+
+    Every shape is kept, also the white ones.  Pure white that reaches a corner
+    of the drawing is the page around the sign and is removed.
+    """
+    areas = []          # [colour, geometry] in paint order
+    for shape in SVG.parse(source, width=20, height=20, reify=False).elements():
+        if not isinstance(shape, Shape):
+            continue
+        fill = _paint(shape, "fill")
+        if not fill:
+            continue
+        geometry = _fill_area(_subpaths(shape))
+        if geometry.is_empty:
+            continue
+        for area in areas:
+            area[1] = area[1].difference(geometry)
+        areas.append([fill, geometry])
+    if not areas:
+        return []
+
+    page = unary_union([g for _, g in areas])
+    x0, y0, x1, y1 = page.bounds
+    seam = 0.0002 * max(x1 - x0, y1 - y0)      # closes gaps between the pieces
+    white = unary_union([g.buffer(seam) for c, g in areas if c == _PAGE])
+    corners = [Point(x, y).buffer(20 * seam) for x in (x0, x1) for y in (y0, y1)]
+    outside = unary_union([p for p in _polygons(white)
+                           if any(p.intersects(c) for c in corners)])
+    if convex:
+        outside = outside.difference(
+            unary_union([g for c, g in areas if c != _PAGE]).convex_hull)
+    for area in areas:
+        if area[0] == _PAGE:
+            area[1] = area[1].difference(outside)
+    return _normalised(areas, unary_union([g for _, g in areas]).bounds, SIGN_MIN_AREA)
 
 
 def read_svgs(source: str) -> dict:
@@ -231,18 +303,30 @@ def main() -> None:
         failed += 1
     for name, content in sorted(files.items(), key=lambda item: symbol_key(item[0])):
         try:
-            paths = convert_svg(io.BytesIO(content), chosen.get("background"))
+            if chosen.get("sign"):
+                stem = Path(name).stem
+                key = chosen["names"].get(stem.upper(), stem.upper())
+                paths = convert_sign_svg(io.BytesIO(content), stem in chosen["convex"])
+                entry = {"flat": True, "paths": paths}   # the areas never overlap
+            else:
+                key = symbol_key(name)
+                paths = convert_svg(io.BytesIO(content), chosen.get("background"))
+                entry = {"paths": paths}
             if not paths:
                 raise ValueError("nothing painted")
-            signs[symbol_key(name)] = {"paths": paths}
+            signs[key] = entry
         except Exception as error:  # report every symbol, not only the first failure
             print(f"FAILED {name}: {error}", file=sys.stderr)
             failed += 1
 
     document = {"version": "1.0", "schema": f"{args.set}_symboler",
                 "source": chosen["url"], "signs": signs}
-    Path(output).write_text(json.dumps(document, separators=(",", ":")) + "\n",
-                                 encoding="utf-8")
+    if chosen.get("sign"):
+        document["schema"] = "trafikkskilt_paths"
+    text = (json.dumps(document, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
+    if str(output).endswith(".gz"):
+        text = gzip.compress(text, mtime=0)
+    Path(output).write_bytes(text)
     print(f"{len(signs)} symbol(s) written, {failed} failed -> {output}")
     if failed or not signs:
         sys.exit(1)
