@@ -16,6 +16,7 @@ Usage
 -----
     python svg_symbol_converter.py --download                     # kulturminner_paths.json
     python svg_symbol_converter.py --download --set bygning       # bygning_paths.json
+    python svg_symbol_converter.py --download --set friluftsliv   # friluftsliv_paths.json
     python svg_symbol_converter.py --download --set trafikkskilt -o trafikkskilt_paths.json.gz
     python svg_symbol_converter.py --input symbols.zip --output kulturminner_paths.json
     python svg_symbol_converter.py --input folder_with_svgs
@@ -54,6 +55,13 @@ SETS = {
                    kirke kulturhus lege museum parkeringsplass skoleanlegg spisested
                    svoemmehall sykehus teater vandrerhjem""".split(),
     },
+    # Every symbol of "Symbolpakke - Friluftsliv og sport", drawn as "bygning"
+    "friluftsliv": {
+        "url": _DOWNLOAD + "865ea269-0c71-4981-b919-18df9f2da8e0",
+        # The black square of "Hytte - betjent" has a file name of its own
+        "suffix": ("_negativ_sort.svg", "betjent_utenramme_sort.svg"),
+        "background": "#ffffff",
+    },
     # "Symbolpakke - Trafikkskilt" (owner: Statens vegvesen), every sign.  The
     # drawings are many flat pieces with no common background shape, and white
     # pieces around the sign fill the page up to its corners.
@@ -85,7 +93,7 @@ MIN_AREA = 0.0001
 SIGN_MIN_AREA = 0.000003     # keeps commas and dots on the large direction signs
 
 _COLOUR_SUFFIX = re.compile(
-    r"_(?:(?:negativ|positiv)_)?(?:lilla|blaa|brun2?|rosa|oransje|gul|graa|roed|sort)$")
+    r"_(?:(?:negativ|positiv|utenramme)_)?(?:lilla|blaa|brun2?|rosa|oransje|gul|graa|roed|sort)$")
 
 
 def symbol_key(file_name: str) -> str:
